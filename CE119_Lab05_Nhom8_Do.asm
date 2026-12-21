@@ -1,32 +1,41 @@
+
+# Chuong trinh do so lenh bien dich bang Tools -> Instruction Counter tren MARS
+# Chi goi compile dung 1 lan cho expr_x1 hoac expr_x2 roi thoat (khong in I/O)
+
+
 .data
-    vars:       .word 14, 25, 3, 96, 0, 0, 0, 0
-    code_buf:   .space 512
-    reg_d:      .word 0
-    code_ptr:   .word 0
+    vars:       .word 14, 25, 3, 96, 0, 0, 0, 0 # Mang 8 bien khoi tao
+    code_buf:   .space 512                      # Vung chua ma may
+    reg_d:      .word 0                         # So thanh ghi tam dang dung
+    code_ptr:   .word 0                         # Con tro ghi ma may
 
-    str_ptr:    .word 0
-    line_start: .word 0
-    saved_sp:   .word 0
-    err_code:   .word 0
-    err_col:    .word 0
-    opt_o1:     .word 0
+    str_ptr:    .word 0                         # Con tro doc chuoi
+    line_start: .word 0                         # Dia chi dau dong
+    saved_sp:   .word 0                         # $sp goc de unwind khi loi
+    err_code:   .word 0                         # Ma loi
+    err_col:    .word 0                         # Cot loi
+    opt_o1:     .word 0                         # Co O1 (0 = tat, 1 = bat)
 
-    expr_x1:    .asciiz "e = a + (b - 3)"
-    expr_x2:    .asciiz "h = (a > b) + (c > d) - 1"
+    expr_x1:    .asciiz "e = a + (b - 3)"       # Bieu thuc do X1
+    expr_x2:    .asciiz "h = (a > b) + (c > d) - 1" # Bieu thuc do X2
 
 .text
 .globl main
 
+
+# main: Doi 0 <-> 1 cho opt_o1 va expr_x1 <-> expr_x2 de do 4 truong hop Bang 14
+
 main:
-    li      $t0, 1
+    li      $t0, 0                              # 0 = O1 tat, 1 = O1 bat
     sw      $t0, opt_o1
 
-    la      $a0, expr_x2
-    jal     compile
+    la      $a0, expr_x1                        # Chon expr_x1 hoac expr_x2
+    jal     compile                             # Chi goi compile 1 lan de dem chinh xac
 
-    li      $v0, 10
+    li      $v0, 10                             # Thoat ngay, khong ton lenh in I/O
     syscall
 
+# enc_r: Ma hoa lenh R-type (rs, rt, rd, funct) 
 enc_r:
     andi    $t0, $a0, 0x1F
     andi    $t1, $a1, 0x1F
@@ -40,11 +49,12 @@ enc_r:
     or      $v0, $v0, $t3
     jr      $ra
 
+# enc_i: Ma hoa lenh I-type (op, rs, rt, imm 16 bit) 
 enc_i:
     andi    $t0, $a0, 0x3F
     andi    $t1, $a1, 0x1F
     andi    $t2, $a2, 0x1F
-    andi    $t3, $a3, 0xFFFF
+    andi    $t3, $a3, 0xFFFF                    # Che 16 bit thap cho imm
     sll     $t0, $t0, 26
     sll     $t1, $t1, 21
     sll     $t2, $t2, 16
@@ -53,6 +63,7 @@ enc_i:
     or      $v0, $v0, $t3
     jr      $ra
 
+# emit: Ghi 1 lenh 32 bit vao code_buf 
 emit:
     lw      $t0, code_ptr
     sw      $a0, 0($t0)
@@ -60,10 +71,12 @@ emit:
     sw      $t0, code_ptr
     jr      $ra
 
+# get_reg_num: Anh xa d -> so thanh ghi $t0..$t7 (8 + d) 
 get_reg_num:
     addi    $v0, $a0, 8
     jr      $ra
 
+# --- gen_const: Sinh addi TR(d), $zero, n ---
 gen_const:
     addi    $sp, $sp, -8
     sw      $ra, 4($sp)
@@ -86,6 +99,7 @@ gen_const:
     addi    $sp, $sp, 8
     jr      $ra
 
+# gen_var: Sinh lw TR(d), (4*k)($a0) 
 gen_var:
     addi    $sp, $sp, -8
     sw      $ra, 4($sp)
@@ -108,6 +122,7 @@ gen_var:
     addi    $sp, $sp, 8
     jr      $ra
 
+# gen_op: Sinh lenh tinh toan (+, -, >) va ap dung toi uu O1 neu bat 
 gen_op:
     addi    $sp, $sp, -16
     sw      $ra, 12($sp)
@@ -118,35 +133,35 @@ gen_op:
     lw      $t0, reg_d
     addi    $a0, $t0, -2
     jal     get_reg_num
-    move    $s1, $v0
+    move    $s1, $v0                            # TR(d-2)
     lw      $t0, reg_d
     addi    $a0, $t0, -1
     jal     get_reg_num
-    move    $s2, $v0
+    move    $s2, $v0                            # TR(d-1)
 
     li      $t4, '>'
     beq     $s0, $t4, chk_gt
 
     lw      $t4, opt_o1
-    beqz    $t4, gop_no_o1
+    beqz    $t4, gop_no_o1                      # Neu O1 tat -> bo qua toi uu
     lw      $t4, code_ptr
-    lw      $t5, -4($t4)
-    srl     $t6, $t5, 26
+    lw      $t5, -4($t4)                        # Doc lai lenh vua sinh
+    srl     $t6, $t5, 26                        # op == 8 (addi)?
     bne     $t6, 8, gop_no_o1
-    srl     $t6, $t5, 21
+    srl     $t6, $t5, 21                        # rs == 0 ($zero)?
     andi    $t6, $t6, 0x1F
     bnez    $t6, gop_no_o1
-    srl     $t6, $t5, 16
+    srl     $t6, $t5, 16                        # rt == TR(d-1)?
     andi    $t6, $t6, 0x1F
     bne     $t6, $s2, gop_no_o1
-    andi    $t7, $t5, 0xFFFF
+    andi    $t7, $t5, 0xFFFF                    # Sign-extend imm
     sll     $t7, $t7, 16
     sra     $t7, $t7, 16
     li      $t6, '-'
     bne     $s0, $t6, gop_o1_emit
-    sub     $t7, $zero, $t7
+    sub     $t7, $zero, $t7                     # Neu phep tru -> doi dau thanh -n
 gop_o1_emit:
-    addi    $t4, $t4, -4
+    addi    $t4, $t4, -4                        # Lui code_ptr ghi de lenh cu
     sw      $t4, code_ptr
     li      $a0, 8
     move    $a1, $s1
@@ -161,13 +176,13 @@ gop_no_o1:
     move    $a0, $s1
     move    $a1, $s2
     move    $a2, $s1
-    li      $a3, 0x20
+    li      $a3, 0x20                           # add
     li      $t4, '+'
     beq     $s0, $t4, emit_op_end
-    li      $a3, 0x22
+    li      $a3, 0x22                           # sub
     j       emit_op_end
 
-chk_gt:
+chk_gt:                                         # x > y <=> slt TR(d-2), y, x
     move    $a0, $s2
     move    $a1, $s1
     move    $a2, $s1
@@ -180,7 +195,7 @@ emit_op_end:
 
 gop_done:
     lw      $t0, reg_d
-    addi    $t0, $t0, -1
+    addi    $t0, $t0, -1                        # Giam d
     sw      $t0, reg_d
     lw      $s2, 0($sp)
     lw      $s1, 4($sp)
@@ -189,6 +204,7 @@ gop_done:
     addi    $sp, $sp, 16
     jr      $ra
 
+# gen_end: Sinh sw, add $v0, jr $ra 
 gen_end:
     addi    $sp, $sp, -12
     sw      $ra, 8($sp)
@@ -230,6 +246,7 @@ gen_end:
     addi    $sp, $sp, 12
     jr      $ra
 
+# compile: Bo phan tich va sinh ma cho 1 cau lenh
 compile:
     addi    $sp, $sp, -8
     sw      $ra, 4($sp)
@@ -304,6 +321,7 @@ cmp_exit:
     addi    $sp, $sp, 8
     jr      $ra
 
+# peek: Bo qua khoang trang, tra ky tu hien tai 
 peek:
     lw      $t1, str_ptr
 peek_loop:
@@ -318,6 +336,7 @@ peek_skip:
     addi    $t1, $t1, 1
     j       peek_loop
 
+#  expr: sum { '>' sum } 
 expr:
     addi    $sp, $sp, -4
     sw      $ra, 0($sp)
@@ -339,6 +358,7 @@ expr_done:
     addi    $sp, $sp, 4
     jr      $ra
 
+# sum: factor { ('+' | '-') factor } 
 sum:
     addi    $sp, $sp, -8
     sw      $ra, 4($sp)
@@ -367,6 +387,7 @@ sum_done:
     addi    $sp, $sp, 8
     jr      $ra
 
+# factor: number | var | '(' expr ')' 
 factor:
     addi    $sp, $sp, -4
     sw      $ra, 0($sp)

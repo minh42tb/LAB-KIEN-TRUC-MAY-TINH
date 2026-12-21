@@ -1,11 +1,15 @@
-.data
-    vars:       .word 14, 25, 3, 96, 0, 0, 0, 0
-    code_buf:   .space 512
-    reg_d:      .word 0
-    code_ptr:   .word 0
 
-    expr_test:  .asciiz "e = a + (b - 3)"
-    opt_o1:     .word 1
+# Tinh nang tu chon TC2: Bien dich nguoc (Disassembler)
+# Doc lai tung lenh 32 bit trong code_buf, in ca ma may hex va hop ngu tuong ung
+
+
+.data
+    vars:       .word 14, 25, 3, 96, 0, 0, 0, 0 # Mang 8 bien
+    code_buf:   .space 512                      # Vung chua ma may
+    reg_d:      .word 0                         # So thanh ghi tam dang dung
+    code_ptr:   .word 0                         # Con tro ghi ma may
+
+    opt_o1:     .word 1                         # Bat O1 de minh hoa giai ma imm am (-3)
 
     msg_tab:    .asciiz "   "
     msg_comma:  .asciiz ", "
@@ -38,28 +42,34 @@
 .text
 .globl main
 
+
+# main: Sinh ma e = a + (b - 3) voi O1 bat roi goi disassemble de bien dich nguoc
+
 main:
     sw      $zero, reg_d
     la      $t0, code_buf
     sw      $t0, code_ptr
 
     li      $a0, 0
-    jal     gen_var
+    jal     gen_var                             # a
     li      $a0, 1
-    jal     gen_var
+    jal     gen_var                             # b
     li      $a0, 3
-    jal     gen_const
+    jal     gen_const                           # 3
     li      $a0, '-'
-    jal     gen_op
+    jal     gen_op                              # - (voi O1 -> addi $t1, $t1, -3)
     li      $a0, '+'
-    jal     gen_op
+    jal     gen_op                              # +
     li      $a0, 4
-    jal     gen_end
+    jal     gen_end                             # e =
 
-    jal     disassemble
+    jal     disassemble                         # In ma may hex + hop ngu
 
     li      $v0, 10
     syscall
+
+
+# disassemble: Duyet code_buf -> code_ptr, giai ma R-type va I-type
 
 disassemble:
     addi    $sp, $sp, -20
@@ -69,45 +79,45 @@ disassemble:
     sw      $s2, 4($sp)
     sw      $s3, 0($sp)
 
-    la      $s0, code_buf
-    lw      $s1, code_ptr
+    la      $s0, code_buf                       # $s0 = con tro duyet tu dau buffer
+    lw      $s1, code_ptr                       # $s1 = dia chi ket thuc buffer
 
 dis_loop:
-    bge     $s0, $s1, dis_done
-    lw      $s2, 0($s0)
+    bge     $s0, $s1, dis_done                  # Duyet het -> thoat
+    lw      $s2, 0($s0)                         # Lay lenh 32 bit hien tai
 
     move    $a0, $s2
-    li      $v0, 34
+    li      $v0, 34                             # In ma may dang hexa
     syscall
     li      $v0, 4
-    la      $a0, msg_tab
+    la      $a0, msg_tab                        # In khoang trang ngan cach
     syscall
 
-    srl     $t0, $s2, 26
-    beqz    $t0, dis_r_type
+    srl     $t0, $s2, 26                        # Tach 6 bit cao (opcode)
+    beqz    $t0, dis_r_type                     # opcode == 0 -> lenh R-type
 
     li      $t1, 8
-    beq     $t0, $t1, dis_addi
+    beq     $t0, $t1, dis_addi                  # op == 8 -> addi
     li      $t1, 35
-    beq     $t0, $t1, dis_lw
+    beq     $t0, $t1, dis_lw                    # op == 35 -> lw
     li      $t1, 43
-    beq     $t0, $t1, dis_sw
+    beq     $t0, $t1, dis_sw                    # op == 43 -> sw
 
     li      $v0, 4
-    la      $a0, msg_unk
+    la      $a0, msg_unk                        # Lenh ngoai pham vi ho tro
     syscall
     j       dis_next
 
 dis_r_type:
-    andi    $t1, $s2, 0x3F
+    andi    $t1, $s2, 0x3F                      # Tach 6 bit thap (funct)
     li      $t2, 0x20
-    beq     $t1, $t2, dis_add
+    beq     $t1, $t2, dis_add                   # funct == 0x20 -> add
     li      $t2, 0x22
-    beq     $t1, $t2, dis_sub
+    beq     $t1, $t2, dis_sub                   # funct == 0x22 -> sub
     li      $t2, 0x2A
-    beq     $t1, $t2, dis_slt
+    beq     $t1, $t2, dis_slt                   # funct == 0x2A -> slt
     li      $t2, 0x08
-    beq     $t1, $t2, dis_jr
+    beq     $t1, $t2, dis_jr                    # funct == 0x08 -> jr
     li      $v0, 4
     la      $a0, msg_unk
     syscall
@@ -121,53 +131,53 @@ dis_sub:
     j       dis_r_print
 dis_slt:
     la      $a0, msg_slt
-dis_r_print:
+dis_r_print:                                    # In dang: op rd, rs, rt
     li      $v0, 4
     syscall
-    srl     $a0, $s2, 11
+    srl     $a0, $s2, 11                        # Tach rd (bit 15..11)
     andi    $a0, $a0, 0x1F
     jal     print_reg
     li      $v0, 4
     la      $a0, msg_comma
     syscall
-    srl     $a0, $s2, 21
+    srl     $a0, $s2, 21                        # Tach rs (bit 25..21)
     andi    $a0, $a0, 0x1F
     jal     print_reg
     li      $v0, 4
     la      $a0, msg_comma
     syscall
-    srl     $a0, $s2, 16
+    srl     $a0, $s2, 16                        # Tach rt (bit 20..16)
     andi    $a0, $a0, 0x1F
     jal     print_reg
     j       dis_next
 
-dis_jr:
+dis_jr:                                         # In dang: jr rs
     li      $v0, 4
     la      $a0, msg_jr
     syscall
-    srl     $a0, $s2, 21
+    srl     $a0, $s2, 21                        # Tach rs
     andi    $a0, $a0, 0x1F
     jal     print_reg
     j       dis_next
 
-dis_addi:
+dis_addi:                                       # In dang: addi rt, rs, imm (co dau)
     li      $v0, 4
     la      $a0, msg_addi
     syscall
-    srl     $a0, $s2, 16
+    srl     $a0, $s2, 16                        # Tach rt
     andi    $a0, $a0, 0x1F
     jal     print_reg
     li      $v0, 4
     la      $a0, msg_comma
     syscall
-    srl     $a0, $s2, 21
+    srl     $a0, $s2, 21                        # Tach rs
     andi    $a0, $a0, 0x1F
     jal     print_reg
     li      $v0, 4
     la      $a0, msg_comma
     syscall
-    andi    $a0, $s2, 0xFFFF
-    sll     $a0, $a0, 16
+    andi    $a0, $s2, 0xFFFF                    # Tach 16 bit imm
+    sll     $a0, $a0, 16                        # Mo rong dau de in dung so am (-3)
     sra     $a0, $a0, 16
     li      $v0, 1
     syscall
@@ -178,16 +188,16 @@ dis_lw:
     j       dis_mem_print
 dis_sw:
     la      $a0, msg_sw
-dis_mem_print:
+dis_mem_print:                                  # In dang: lw/sw rt, offset(rs)
     li      $v0, 4
     syscall
-    srl     $a0, $s2, 16
+    srl     $a0, $s2, 16                        # Tach rt
     andi    $a0, $a0, 0x1F
     jal     print_reg
     li      $v0, 4
     la      $a0, msg_comma
     syscall
-    andi    $a0, $s2, 0xFFFF
+    andi    $a0, $s2, 0xFFFF                    # Sign-extend offset
     sll     $a0, $a0, 16
     sra     $a0, $a0, 16
     li      $v0, 1
@@ -195,7 +205,7 @@ dis_mem_print:
     li      $v0, 4
     la      $a0, msg_lp
     syscall
-    srl     $a0, $s2, 21
+    srl     $a0, $s2, 21                        # Tach rs
     andi    $a0, $a0, 0x1F
     jal     print_reg
     li      $v0, 4
@@ -206,7 +216,7 @@ dis_next:
     li      $v0, 4
     la      $a0, msg_nl
     syscall
-    addi    $s0, $s0, 4
+    addi    $s0, $s0, 4                         # Chuyen sang lenh ke tiep
     j       dis_loop
 
 dis_done:
@@ -217,6 +227,9 @@ dis_done:
     lw      $ra, 16($sp)
     addi    $sp, $sp, 20
     jr      $ra
+
+
+# print_reg: Doi so hieu thanh ghi ($a0) sang ten chuan ($zero, $v0, $a0, $t0..$t7, $ra)
 
 print_reg:
     li      $v0, 4
@@ -232,7 +245,7 @@ print_reg:
     beq     $a0, 14, pr_t6
     beq     $a0, 15, pr_t7
     beq     $a0, 31, pr_ra
-    la      $a0, r_other
+    la      $a0, r_other                        # Ngoai danh sach -> in "$?"
     syscall
     jr      $ra
 pr_zero: la $a0, r_zero
@@ -272,6 +285,7 @@ pr_ra:   la $a0, r_ra
     syscall
     jr $ra
 
+# --- Cac thu tuc sinh ma dung chung tu GD1 ---
 enc_r:
     andi    $t0, $a0, 0x1F
     andi    $t1, $a1, 0x1F
