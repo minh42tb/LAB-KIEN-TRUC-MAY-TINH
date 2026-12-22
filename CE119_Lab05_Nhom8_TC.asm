@@ -285,7 +285,7 @@ pr_ra:   la $a0, r_ra
     syscall
     jr $ra
 
-# --- Cac thu tuc sinh ma dung chung tu GD1 ---
+# Cac thu tuc sinh ma dung chung tu GD1
 enc_r:
     andi    $t0, $a0, 0x1F
     andi    $t1, $a1, 0x1F
