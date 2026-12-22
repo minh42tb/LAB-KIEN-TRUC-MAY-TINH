@@ -624,9 +624,9 @@ num_overflow:
     j       err_e2
 
 num_done:
-    sw      $t3, str_ptr
     lw      $t0, reg_d
     bge     $t0, 8, err_e3
+    sw      $t3, str_ptr
     move    $a0, $t1
     jal     gen_const
 
